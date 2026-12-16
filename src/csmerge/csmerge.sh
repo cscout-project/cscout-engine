@@ -12,13 +12,13 @@ SQLITE_OPTS='-bail -batch'
 # Try to limit the damage of a fault leading to a fork bomb
 ulimit -u 500 2>/dev/null || true
 
-LIB_DIR=$(dirname $0)/../lib/csmerge
+LIB_DIR=$(dirname "$0")/../lib/csmerge
 LOG_FILE=csmerge.log
 
 # Log the specified message with a timestamp
 log()
 {
-  echo "$(date '+%Y-%m-%dT%H:%M:%S') $1" >>$LOG_FILE
+  echo "$(date '+%Y-%m-%dT%H:%M:%S') $1" >>"$LOG_FILE"
 }
 
 # Read from stdin and log with the specified prefix
@@ -172,7 +172,7 @@ merge_onto()
 
   if [[ ${source##*/} == temp-*.db && -z ${KEEP:-} ]]; then
     log "DB $dbid: delete $source"
-    rm -f $source
+    rm -f "$source"
   fi
   log "DB $dbid: END merge onto $dest $source"
 }
@@ -187,32 +187,32 @@ merge()
     create_empty "$output"
     merge_onto "$output" "${files[0]}"
     merge_onto "$output" "${files[1]}"
-    echo $output
+    echo "$output"
     return
   fi
 
   midpoint=$((${#files[@]} / 2))
 
   local left=("${files[@]:0:midpoint}")
-  local left_output=$(mktemp $TEMP_DIR/left.XXXXXX)
-  merge "${left[@]}" >$left_output &
+  local left_output=$(mktemp "$TEMP_DIR/left.XXXXXX")
+  merge "${left[@]}" >"$left_output" &
   pid_left=$!
 
   local right=("${files[@]:midpoint}")
-  local right_output=$(mktemp $TEMP_DIR/right.XXXXXX)
-  merge "${right[@]}" >$right_output &
+  local right_output=$(mktemp "$TEMP_DIR/right.XXXXXX")
+  merge "${right[@]}" >"$right_output" &
   pid_right=$!
 
   wait $pid_left
-  left_output_db=$(<$left_output)
-  rm $left_output
+  left_output_db=$(<"$left_output")
+  rm "$left_output"
 
   wait $pid_right
-  right_output_db=$(<$right_output)
-  rm $right_output
+  right_output_db=$(<"$right_output")
+  rm "$right_output"
 
   merge_onto "$left_output_db" "$right_output_db"
-  echo $left_output_db
+  echo "$left_output_db"
 }
 
 # Create the final result
@@ -248,7 +248,7 @@ EOF
   log "Finished vacuuming and optimizing $MERGED"
   log "Time taken (self u/s, children u/s):"
   # This cannot be put in log $(), because then it will report 0.
-  times >>$LOG_FILE
+  times >>"$LOG_FILE"
 
   test -z "${KEEP:-}" && rm "$result"
 }
@@ -289,7 +289,7 @@ while getopts "kl:T:" opt; do
 done
 
 # Create temporary directory in specified location, or $TMPDIR, or /tmp.
-TEMP_DIR=$(mktemp -d --tmpdir=${TEMP_DIR_LOCATION:-} csmerge.XXXXXX)
+TEMP_DIR=$(mktemp -d --tmpdir="${TEMP_DIR_LOCATION:-}" csmerge.XXXXXX)
 export TEMP_DIR
 
 DBID_FILE="$TEMP_DIR/dbid.txt"
@@ -325,9 +325,9 @@ if [ "$NFILES" -lt 2 ] ; then
 fi
 
 # Get dbids from N+1 onward. 1-N are the databases to merge.
-echo $((NFILES + 1)) >$DBID_FILE
+echo $((NFILES + 1)) >"$DBID_FILE"
 
-:>$LOG_FILE
+:>"$LOG_FILE"
 
 # Create reusable schema file
 sqlite3 -readonly $SQLITE_OPTS file-0000.db .schema >"$SCHEMA_FILE" 2>&1 |
