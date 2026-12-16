@@ -47,36 +47,36 @@ paths:
       parameters:
         - name: unused
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: macro
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: fun
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: readonly
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: lscope
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: cscope
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: macroarg
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: ordinary
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: file_spanning
           in: query
-          description: Identifiers appearing in more than one file.
-          schema: { type: boolean }
+          description: If true, identifiers appearing in more than one file. Conflicts with true not_file_spanning (HTTP 400).
+          schema: { type: boolean, default: false }
         - name: not_file_spanning
           in: query
-          description: Identifiers that do not span files.
-          schema: { type: boolean }
+          description: If true, identifiers that do not span files. Conflicts with true file_spanning (HTTP 400).
+          schema: { type: boolean, default: false }
         - name: name
           in: query
           description: Substring match on identifier name.
@@ -85,6 +85,23 @@ paths:
           in: query
           description: Exact negative match on identifier name.
           schema: { type: string }
+        - name: query
+          in: query
+          description: Saved query name.
+          schema:
+            type: string
+            enum:
+              - readonly
+              - writable
+              - unused_project
+              - unused_file
+              - unused_macros
+              - file_spanning
+              - static_vars
+              - static_funs
+              - unused
+              - should_be_static
+              - functions
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/offset'
       responses:
@@ -96,6 +113,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Identifier'
+        '400':
+          description: Invalid query or parameter value
 
   /identifier:
     get:
@@ -104,7 +123,9 @@ paths:
         - name: eid
           in: query
           required: true
-          schema: { type: integer }
+          schema:
+            type: integer
+            format: int64
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/offset'
       responses:
@@ -122,7 +143,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/Location'
         '400':
-          description: Missing eid parameter
+          description: Missing, invalid, or out-of-range parameter
         '404':
           description: Identifier not found
 
@@ -134,7 +155,9 @@ paths:
         - name: eid
           in: query
           required: true
-          schema: { type: integer }
+          schema:
+            type: integer
+            format: int64
       responses:
         '200':
           description: Full identifier detail
@@ -167,7 +190,7 @@ paths:
                     nullable: true
                     type: object
         '400':
-          description: Missing eid parameter
+          description: Missing, invalid, or out-of-range parameter
         '404':
           description: Identifier not found
 
@@ -237,36 +260,54 @@ paths:
       parameters:
         - name: writable
           in: query
-          description: Writable files only (RO=0)
-          schema: { type: integer }
+          description: Writable files only (RO=0). Conflicts with true ro (HTTP 400).
+          schema: { type: boolean, default: false }
         - name: ro
           in: query
-          description: Read-only files only (RO=1)
-          schema: { type: integer }
+          description: Read-only files only (RO=1). Conflicts with true writable (HTTP 400).
+          schema: { type: boolean, default: false }
         - name: fre
           in: query
-          description: Filter filenames matching SQL LIKE pattern
+          description: Substring match on filename.
           schema: { type: string }
         - name: has_unused
           in: query
-          description: Files containing unused writable identifiers
-          schema: { type: integer }
+          description: Writable files containing unused writable identifiers
+          schema: { type: boolean, default: false }
         - name: no_statements
           in: query
           description: Writable .c files with no statements (NSTMT=0)
-          schema: { type: integer }
+          schema: { type: boolean, default: false }
         - name: unprocessed
           in: query
-          description: Files with unprocessed lines (NULINE>0)
-          schema: { type: integer }
+          description: Writable files with unprocessed lines (NULINE>0)
+          schema: { type: boolean, default: false }
         - name: has_strings
           in: query
-          description: Files containing string literals (NSTRING>0)
-          schema: { type: integer }
+          description: Writable files containing string literals (NSTRING>0)
+          schema: { type: boolean, default: false }
+        - name: with_strings
+          in: query
+          description: Alias for has_strings (writable files containing string literals)
+          schema: { type: boolean, default: false }
         - name: h_with_includes
           in: query
           description: Writable .h files with #include directives
-          schema: { type: integer }
+          schema: { type: boolean, default: false }
+        - name: query
+          in: query
+          description: Saved query name.
+          schema:
+            type: string
+            enum:
+              - writable
+              - readonly
+              - with_unused_project
+              - with_unused_file
+              - no_statements
+              - unprocessed
+              - with_strings
+              - h_with_includes
       responses:
         '200':
           description: List of files matching the filters
@@ -276,6 +317,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/File'
+        '400':
+          description: Invalid query or parameter value
 
   /files/counts:
     get:
@@ -376,7 +419,7 @@ paths:
         - name: writable
           in: query
           description: Limit to writable files only.
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: HTML page containing an SVG graphviz graph
@@ -384,6 +427,8 @@ paths:
             text/html:
               schema:
                 type: string
+        '400':
+          description: Invalid query parameter value
 
   /filegraph/compile:
     get:
@@ -391,13 +436,15 @@ paths:
       parameters:
         - name: writable
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
       responses:
         '200':
           content:
             text/html:
               schema:
                 type: string
+        '400':
+          description: Invalid query parameter value
 
   /filegraph/control:
     get:
@@ -405,13 +452,15 @@ paths:
       parameters:
         - name: writable
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
       responses:
         '200':
           content:
             text/html:
               schema:
                 type: string
+        '400':
+          description: Invalid query parameter value
 
   /filegraph/data:
     get:
@@ -419,35 +468,62 @@ paths:
       parameters:
         - name: writable
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
       responses:
         '200':
           content:
             text/html:
               schema:
                 type: string
+        '400':
+          description: Invalid query parameter value
 
   /functions:
     get:
       summary: Search functions
       parameters:
+        - name: name
+          in: query
+          description: Substring match on function name.
+          schema: { type: string }
         - name: defined
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
+        - name: declared
+          in: query
+          schema: { type: boolean, default: false }
         - name: filescoped
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: ismacro
           in: query
-          schema: { type: boolean }
+          schema: { type: boolean, default: false }
         - name: fanin
           in: query
           description: Exact fan-in value.
-          schema: { type: integer }
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 9223372036854775807
         - name: max_fanin
           in: query
-          description: Maximum fan-in value (inclusive).
-          schema: { type: integer }
+          description: Maximum fan-in value (inclusive). Must be >= fanin when both are given (HTTP 400).
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            maximum: 9223372036854775807
+        - name: query
+          in: query
+          description: Saved query name.
+          schema:
+            type: string
+            enum:
+              - project_scoped
+              - file_scoped
+              - not_called
+              - called_once
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/offset'
       responses:
@@ -459,6 +535,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Function'
+        '400':
+          description: Invalid query or parameter value
 
   /functions/byname:
     get:
@@ -626,7 +704,9 @@ paths:
         - name: eid
           in: query
           required: true
-          schema: { type: integer }
+          schema:
+            type: integer
+            format: int64
         - name: newname
           in: query
           required: true
@@ -659,7 +739,9 @@ paths:
         - name: eid
           in: query
           required: true
-          schema: { type: integer }
+          schema:
+            type: integer
+            format: int64
         - name: newname
           in: query
           required: true
@@ -688,9 +770,11 @@ components:
     limit:
       name: limit
       in: query
-      description: Maximum number of results (default 1000).
+      description: Maximum number of results (default 1000, maximum 10000).
       schema:
         type: integer
+        minimum: 0
+        maximum: 10000
         default: 1000
     offset:
       name: offset
@@ -698,6 +782,9 @@ components:
       description: Number of results to skip.
       schema:
         type: integer
+        format: int64
+        minimum: 0
+        maximum: 9223372036854775807
         default: 0
 
   schemas:
