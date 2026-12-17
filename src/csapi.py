@@ -33,14 +33,29 @@
 #
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
+
+SQLITE_INT64_MIN = -(1 << 63)
+SQLITE_INT64_MAX = (1 << 63) - 1
+MAX_PAGE_LIMIT = 10000
+MAX_QUERY_PARAMS = 64
+ASCII_INT_RE = re.compile(r"-?[0-9]+")
+FILE_SPANNING_EXISTS_SQL = (
+    "EXISTS (SELECT 1 FROM TOKENS t1 WHERE t1.EID = i.EID "
+    "AND EXISTS (SELECT 1 FROM TOKENS t2 WHERE t2.EID = i.EID AND t2.FID != t1.FID))"
+)
+NOT_FILE_SPANNING_EXISTS_SQL = f"NOT {FILE_SPANNING_EXISTS_SQL}"
+
 
 class MissingParameterError(ValueError):
     """Exception raised when a required query parameter is missing or invalid."""
@@ -85,6 +100,33 @@ SAVED_QUERIES_FILES = {
     }
 }
 
+_FILE_STRINGS_EXISTS_SQL = (
+    "f.RO = 0 AND EXISTS (SELECT 1 FROM FILEMETRICS fm "
+    "WHERE fm.FID = f.FID AND fm.PRECPP = 1 AND fm.NSTRING > 0)"
+)
+FILE_FLAG_EXISTS = {
+    "has_unused": (
+        "f.RO = 0 AND EXISTS (SELECT 1 FROM TOKENS t JOIN IDS i ON i.EID = t.EID "
+        "WHERE t.FID = f.FID AND i.UNUSED = 1 AND i.READONLY = 0 AND i.MACROARG = 0)"
+    ),
+    "no_statements": (
+        "f.RO = 0 AND f.NAME LIKE '%.c' AND EXISTS ("
+        "SELECT 1 FROM FILEMETRICS fm WHERE fm.FID = f.FID "
+        "AND fm.PRECPP = 1 AND fm.NSTMT = 0)"
+    ),
+    "unprocessed": (
+        "f.RO = 0 AND EXISTS (SELECT 1 FROM FILEMETRICS fm "
+        "WHERE fm.FID = f.FID AND fm.PRECPP = 1 AND fm.NULINE > 0)"
+    ),
+    "has_strings": _FILE_STRINGS_EXISTS_SQL,
+    "with_strings": _FILE_STRINGS_EXISTS_SQL,
+    "h_with_includes": (
+        "f.RO = 0 AND f.NAME LIKE '%.h' AND EXISTS ("
+        "SELECT 1 FROM FILEMETRICS fm WHERE fm.FID = f.FID "
+        "AND fm.PRECPP = 1 AND fm.NINCFILE > 0)"
+    ),
+}
+
 SAVED_QUERIES_IDS = {
     # Matches cscout.cpp:2068 (xiquery.html?a<is_readonly>=1&match=Y&qi=1)
     "readonly": {"where": "i.READONLY = 1"},
@@ -97,26 +139,26 @@ SAVED_QUERIES_IDS = {
     # Matches cscout.cpp:2073 (xiquery.html?writable=1&a14=1&unused=1&match=L&qi=1)
     "unused_macros": {"where": "i.UNUSED = 1 AND i.MACRO = 1 AND i.READONLY = 0"},
     # Matches cscout.cpp:2070 (xiquery.html?writable=1&xfile=1&match=L&qi=1)
-    "file_spanning": {"where": "i.READONLY = 0 AND i.EID IN (SELECT EID FROM TOKENS GROUP BY EID HAVING COUNT(DISTINCT FID) > 1)"},
+    "file_spanning": {"where": f"i.READONLY = 0 AND {FILE_SPANNING_EXISTS_SQL}"},
     # Matches cscout.cpp:2075 (match=T, a2=1, a1=1) and idquery.cpp:278.
     "static_vars": {"where": "i.READONLY = 0 AND i.UNUSED = 0 AND i.ORDINARY = 1 AND i.LSCOPE = 1 AND i.FUN = 0"
         " AND i.SUETAG = 0 AND i.SUMEMBER = 0 AND i.LABEL = 0 AND i.MACRO = 0 AND i.UNDEFMACRO = 0"
         " AND i.UNDEFEDMACRO = 0 AND i.REDEFEDSAMEMACRO = 0 AND i.REDEFEDDIFFMACRO = 0 AND i.MACROARG = 0"
         " AND i.CSCOPE = 0 AND i.TYPEDEF = 0 AND i.ENUM = 0 AND i.YACC = 0"
-        " AND i.NAME != 'main' AND i.EID NOT IN (SELECT EID FROM TOKENS GROUP BY EID HAVING COUNT(DISTINCT FID) > 1)"},
+        f" AND i.NAME != 'main' AND {NOT_FILE_SPANNING_EXISTS_SQL}"},
     # Matches cscout.cpp:2076 (match=T, a2=1, a1=1, a5=1) and idquery.cpp:278, 
     "static_funs": {"where": "i.READONLY = 0 AND i.UNUSED = 0 AND i.ORDINARY = 1 AND i.LSCOPE = 1 AND i.FUN = 1"
         " AND i.SUETAG = 0 AND i.SUMEMBER = 0 AND i.LABEL = 0 AND i.MACRO = 0 AND i.UNDEFMACRO = 0"
         " AND i.UNDEFEDMACRO = 0 AND i.REDEFEDSAMEMACRO = 0 AND i.REDEFEDDIFFMACRO = 0 AND i.MACROARG = 0"
         " AND i.CSCOPE = 0 AND i.TYPEDEF = 0 AND i.ENUM = 0 AND i.YACC = 0"
-        " AND i.NAME != 'main' AND i.EID NOT IN (SELECT EID FROM TOKENS GROUP BY EID HAVING COUNT(DISTINCT FID) > 1)"},
+        f" AND i.NAME != 'main' AND {NOT_FILE_SPANNING_EXISTS_SQL}"},
     # Internal query mapping to Eclass::is_unused() in eclass.cpp:186
     "unused": {"where": "i.UNUSED = 1 AND i.READONLY = 0 AND i.MACROARG = 0"},
     "should_be_static": {"where": "i.READONLY = 0 AND i.UNUSED = 0 AND i.ORDINARY = 1 AND i.LSCOPE = 1"
         " AND i.SUETAG = 0 AND i.SUMEMBER = 0 AND i.LABEL = 0 AND i.MACRO = 0 AND i.UNDEFMACRO = 0"
         " AND i.UNDEFEDMACRO = 0 AND i.REDEFEDSAMEMACRO = 0 AND i.REDEFEDDIFFMACRO = 0 AND i.MACROARG = 0"
         " AND i.CSCOPE = 0 AND i.TYPEDEF = 0 AND i.ENUM = 0 AND i.YACC = 0"
-        " AND i.NAME != 'main' AND i.EID NOT IN (SELECT EID FROM TOKENS GROUP BY EID HAVING COUNT(DISTINCT FID) > 1)"},
+        f" AND i.NAME != 'main' AND {NOT_FILE_SPANNING_EXISTS_SQL}"},
     "functions": {"where": "i.FUN = 1"}
 }
 
@@ -155,7 +197,14 @@ def ensure_index(conn: sqlite3.Connection, table: str, columns: list) -> None:
     """Ensure that an index exists on the specified table and columns."""
     index_name = f"idx_{table.lower()}_{'_'.join(columns).lower()}"
     columns_str = ", ".join(columns)
-    conn.execute(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table}({columns_str})")
+    try:
+        conn.execute(
+            f"CREATE INDEX IF NOT EXISTS {index_name} ON {table}({columns_str})"
+        )
+    except sqlite3.OperationalError as e:
+        # Read-only databases cannot create missing indexes; queries still run unindexed.
+        if "readonly" not in str(e).lower():
+            raise
 
 
 def get_db() -> sqlite3.Connection:
@@ -177,60 +226,132 @@ def get_param(qs, name, default=None):
 
 
 def get_bool_param(qs, name):
-    """Get a query parameter value and convert it to a boolean."""
+    """Get a query parameter value and convert it to a boolean, defaulting to False."""
     v = get_param(qs, name)
     if v is None:
-        return None
-    return v.lower() in ("1", "true", "yes")
+        return False
+    low = v.lower()
+    if low in ("1", "true", "yes"):
+        return True
+    if low in ("0", "false", "no"):
+        return False
+    raise MissingParameterError(f"{name} parameter must be a boolean")
 
 
-def get_int_param(qs, name, default):
-    """Get a query parameter value and convert it to an integer."""
-    v = get_param(qs, name)
+def parse_strict_int(v: str, name: str,
+                     min_value: int = SQLITE_INT64_MIN,
+                     max_value: int = SQLITE_INT64_MAX) -> int:
+    """Parse an ASCII base-10 integer (optional '-' only) within bounds."""
+    if not ASCII_INT_RE.fullmatch(v):
+        raise MissingParameterError(f"{name} parameter must be an integer")
     try:
-        return int(v) if v is not None else default
+        val = int(v)
     except ValueError:
-        return default
+        raise MissingParameterError(
+            f"{name} parameter must be between {min_value} and {max_value}")
+    if val < min_value or val > max_value:
+        raise MissingParameterError(
+            f"{name} parameter must be between {min_value} and {max_value}")
+    return val
 
 
-def get_required_param(qs, name) -> str:
-    """Get a single string query parameter or raise MissingParameterError."""
+def get_optional_int_param(qs, name: str, default=None,
+                           min_value: int = SQLITE_INT64_MIN,
+                           max_value: int = SQLITE_INT64_MAX):
+    """Get an optional integer parameter, raising MissingParameterError if invalid."""
     v = get_param(qs, name)
     if v is None:
+        return default
+    return parse_strict_int(v, name, min_value=min_value, max_value=max_value)
+
+
+def get_required_param(qs, name: str) -> str:
+    """Get a single non-empty string parameter or raise MissingParameterError."""
+    v = get_param(qs, name)
+    if not v:
         raise MissingParameterError(f"{name} parameter required")
     return v
 
 
-def get_required_int_param(qs, name) -> int:
-    """Get a query parameter converted to an integer, or raise MissingParameterError."""
-    v = get_param(qs, name)
-    if v is None:
-        raise MissingParameterError(f"{name} parameter required")
-    try:
-        return int(v)
-    except ValueError:
-        raise MissingParameterError(f"{name} parameter must be an integer")
+def get_required_int_param(qs, name: str) -> int:
+    """Get a required integer parameter within SQLite 64-bit bounds."""
+    return parse_strict_int(get_required_param(qs, name), name)
 
 
 def get_paging_params(qs) -> tuple:
     """Get limit and offset parameters for pagination."""
-    return get_int_param(qs, "limit", 1000), get_int_param(qs, "offset", 0)
+    return (
+        get_optional_int_param(
+            qs, "limit", default=1000, min_value=0, max_value=MAX_PAGE_LIMIT),
+        get_optional_int_param(
+            qs, "offset", default=0, min_value=0, max_value=SQLITE_INT64_MAX),
+    )
+
+
+def escape_like(val: str) -> str:
+    """Escape SQL LIKE wildcard characters using backslash."""
+    return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def merge_query_spec(sq, joins, conditions, distinct):
+    """Merge a query spec dict's JOIN, WHERE, and DISTINCT clauses.
+
+    Appends sq["join"] to joins and sq["where"] to conditions when present
+    and not already included, and sets distinct to True if sq.get("distinct")
+    is truthy.
+
+    Example:
+        >>> joins, conditions = [], []
+        >>> merge_query_spec(
+        ...     {
+        ...         "join": "JOIN FILEMETRICS fm ON fm.FID = f.FID",
+        ...         "where": "f.RO = 0 AND fm.NSTRING > 0",
+        ...         "distinct": True,
+        ...     },
+        ...     joins,
+        ...     conditions,
+        ...     False,
+        ... )
+        True
+        >>> joins
+        ['JOIN FILEMETRICS fm ON fm.FID = f.FID']
+        >>> conditions
+        ['f.RO = 0 AND fm.NSTRING > 0']
+    """
+    if "join" in sq and sq["join"] not in joins:
+        joins.append(sq["join"])
+    if "where" in sq and sq["where"] not in conditions:
+        conditions.append(sq["where"])
+    if sq.get("distinct"):
+        distinct = True
+    return distinct
+
+
+def apply_saved_query(query_name, saved_queries, joins, conditions, distinct):
+    """Validate and merge a named query from saved_queries into SQL clauses."""
+    if query_name is None:
+        return distinct
+    if query_name not in saved_queries:
+        raise MissingParameterError("Invalid query parameter")
+    return merge_query_spec(
+        saved_queries[query_name], joins, conditions, distinct)
 
 
 def build_where_clause(qs, filters) -> tuple:
-    """Build dynamic WHERE conditions and query parameters from a table of filters.
+    """Build dynamic WHERE conditions and parameters from filter definitions.
 
-    filters is a list of tuples: (param_name, column_name, filter_type)
-    where filter_type is 'bool', 'str', or 'like'.
+    filters is a sequence of (param_name, sql_cond, filter_type[, bounds])
+    where filter_type is 'bool', 'str', 'like' (expects ESCAPE '\\'), or
+    'int' with optional (min_value, max_value) bounds.
     """
     conditions = []
     params = []
-    for param_name, sql_cond, param_type in filters:
+    for item in filters:
+        param_name, sql_cond, param_type, *bounds = item
         if param_type == "bool":
-            val = get_bool_param(qs, param_name)
-            if val is not None:
+            if get_bool_param(qs, param_name):
                 conditions.append(sql_cond)
-                params.append(int(val))
+                params.append(1)
         elif param_type == "str":
             val = get_param(qs, param_name)
             if val:
@@ -240,9 +361,11 @@ def build_where_clause(qs, filters) -> tuple:
             val = get_param(qs, param_name)
             if val:
                 conditions.append(sql_cond)
-                params.append(f"%{val}%")
+                params.append(f"%{escape_like(val)}%")
         elif param_type == "int":
-            val = get_int_param(qs, param_name, None)
+            min_v, max_v = bounds[0] if bounds else (SQLITE_INT64_MIN, SQLITE_INT64_MAX)
+            val = get_optional_int_param(
+                qs, param_name, min_value=min_v, max_value=max_v)
             if val is not None:
                 conditions.append(sql_cond)
                 params.append(val)
@@ -274,11 +397,23 @@ class Handler(BaseHTTPRequestHandler):
         """Parse query string parameters and route GET requests to the endpoints."""
         parsed = urlparse(self.path)
         path = parsed.path
-        qs = parse_qs(parsed.query)
 
-        conn = get_db()
-
+        conn = None
         try:
+            try:
+                qs = parse_qs(
+                    parsed.query,
+                    keep_blank_values=True,
+                    max_num_fields=MAX_QUERY_PARAMS)
+            except ValueError:
+                raise MissingParameterError("Too many query parameters")
+
+            for param_name, vals in qs.items():
+                if len(vals) > 1:
+                    raise MissingParameterError(
+                        f"Duplicate {param_name} parameter")
+
+            conn = get_db()
             if path == "/status":
                 self.handle_status(conn, qs)
             elif path == "/quit":
@@ -342,13 +477,19 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/files/counts":
                 self.handle_files_counts(conn, qs)
             else:
-                self.send_error_json(404, f"Unknown endpoint: {path}")
+                self.send_error_json(404, "Unknown endpoint")
+        except ConnectionError:
+            pass
         except MissingParameterError as e:
-            self.send_error_json(400, str(e))
-        except Exception as e:
-            self.send_error_json(500, str(e))
+            with contextlib.suppress(ConnectionError):
+                self.send_error_json(400, str(e))
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            with contextlib.suppress(ConnectionError):
+                self.send_error_json(500, "Internal server error")
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def handle_status(self, conn, qs):
         """Handle /status requests."""
@@ -369,33 +510,46 @@ class Handler(BaseHTTPRequestHandler):
         query = get_param(qs, "query")
 
         filters = [
-            ("name", "i.NAME LIKE ?", "like"),
+            ("unused", "i.UNUSED = ?", "bool"),
+            ("macro", "i.MACRO = ?", "bool"),
+            ("fun", "i.FUN = ?", "bool"),
+            ("readonly", "i.READONLY = ?", "bool"),
+            ("lscope", "i.LSCOPE = ?", "bool"),
+            ("cscope", "i.CSCOPE = ?", "bool"),
+            ("macroarg", "i.MACROARG = ?", "bool"),
+            ("ordinary", "i.ORDINARY = ?", "bool"),
+            ("name", "i.NAME LIKE ? ESCAPE '\\'", "like"),
             ("name_ne", "i.NAME != ?", "str"),
         ]
         conditions, params = build_where_clause(qs, filters)
 
-        joins = []
-        distinct = False
+        file_spanning = get_bool_param(qs, "file_spanning")
+        not_file_spanning = get_bool_param(qs, "not_file_spanning")
+        if file_spanning and not_file_spanning:
+            raise MissingParameterError(
+                "Conflicting file_spanning and not_file_spanning parameters")
+        if file_spanning:
+            conditions.append(FILE_SPANNING_EXISTS_SQL)
+        elif not_file_spanning:
+            conditions.append(NOT_FILE_SPANNING_EXISTS_SQL)
 
-        if query and query in SAVED_QUERIES_IDS:
-            sq = SAVED_QUERIES_IDS[query]
-            if "join" in sq:
-                joins.append(sq["join"])
-            if "where" in sq:
-                conditions.append(sq["where"])
-            if "distinct" in sq:
-                distinct = True
+        joins = []
+        distinct = apply_saved_query(
+            query, SAVED_QUERIES_IDS, joins, conditions, False)
+        if any("TOKENS" in s for s in (*conditions, *joins)):
+            ensure_index(conn, "TOKENS", ["EID", "FID"])
 
         limit, offset = get_paging_params(qs)
 
         join_str = " ".join(joins)
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
         params += [limit, offset]
-        
+
         distinct_str = "DISTINCT " if distinct else ""
 
         rows = conn.execute(
-            f"SELECT {distinct_str}i.* FROM IDS i {join_str} {where} LIMIT ? OFFSET ?",
+            f"SELECT {distinct_str}i.* FROM IDS i {join_str} {where} "
+            f"ORDER BY i.EID LIMIT ? OFFSET ?",
             params).fetchall()
         self.send_json(rows_to_list(rows))
 
@@ -583,36 +737,42 @@ class Handler(BaseHTTPRequestHandler):
     def handle_files(self, conn, qs):
         """Handle /files requests with optional filters.
 
-        Parameters mirror the CScout web file query (xfilequery.html):
-        writable=1        writable files only (RO=0)
-        ro=1              read-only files only (RO=1)
-        fre=<regex>       filter filenames matching SQL LIKE pattern
-        has_unused=1      files containing unused writable identifiers
-        no_statements=1   writable .c files with no statements (NSTMT=0)
-        unprocessed=1     files with unprocessed lines (NULINE>0)
-        has_strings=1     files containing string literals (NSTRING>0)
-        h_with_includes=1 writable .h files with #include directives
+        Filter parameters mirror the CScout web file query (xfilequery.html):
+        writable=1          writable files only (RO=0)
+        ro=1                read-only files only (RO=1)
+        fre=<substring>     filter filenames matching substring
+        has_unused=1        writable files with unused writable identifiers
+        no_statements=1     writable .c files with no statements (NSTMT=0)
+        unprocessed=1       writable files with unprocessed lines (NULINE>0)
+        has_strings=1       writable files containing string literals (NSTRING>0)
+        with_strings=1      alias for has_strings
+        h_with_includes=1   writable .h files with #include directives
+        query=<name>        saved file query preset (SAVED_QUERIES_FILES)
         """
         query = get_param(qs, "query")
 
-        conditions = []
-        params = []
+        conditions, params = build_where_clause(
+            qs, [("fre", "f.NAME LIKE ? ESCAPE '\\'", "like")])
         joins = []
         distinct = False
 
-        fre = get_param(qs, "fre")
-        if fre:
-            conditions.append("f.NAME LIKE ?")
-            params.append(f"%{fre}%")
+        writable = get_bool_param(qs, "writable")
+        ro = get_bool_param(qs, "ro")
+        if writable and ro:
+            raise MissingParameterError("Conflicting writable and ro parameters")
+        if writable:
+            conditions.append("f.RO = 0")
+        elif ro:
+            conditions.append("f.RO = 1")
 
-        if query and query in SAVED_QUERIES_FILES:
-            sq = SAVED_QUERIES_FILES[query]
-            if "join" in sq:
-                joins.append(sq["join"])
-            if "where" in sq:
-                conditions.append(sq["where"])
-            if "distinct" in sq:
-                distinct = True
+        for flag_name, exists_expr in FILE_FLAG_EXISTS.items():
+            if get_bool_param(qs, flag_name):
+                cond = f"({exists_expr})"
+                if cond not in conditions:
+                    conditions.append(cond)
+
+        distinct = apply_saved_query(
+            query, SAVED_QUERIES_FILES, joins, conditions, distinct)
 
         join_str = " ".join(joins)
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
@@ -621,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
 
         rows = conn.execute(
             f"SELECT {distinct_str}f.FID, f.NAME, f.RO "
-            f"FROM FILES f {join_str} {where} ORDER BY f.NAME",
+            f"FROM FILES f {join_str} {where} ORDER BY f.NAME, f.FID",
             params).fetchall()
         self.send_json(rows_to_list(rows))
 
@@ -689,28 +849,38 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_functions(self, conn, qs):
         """Handle /functions requests."""
-        ensure_index(conn, "LINEPOS", ["FID", "FOFFSET"])
         query = get_param(qs, "query")
 
         filters = [
-            ("name", "f.NAME LIKE ?", "like"),
+            ("name", "f.NAME LIKE ? ESCAPE '\\'", "like"),
+            ("defined", "f.DEFINED = ?", "bool"),
+            ("declared", "f.DECLARED = ?", "bool"),
+            ("filescoped", "f.FILESCOPED = ?", "bool"),
+            ("ismacro", "f.ISMACRO = ?", "bool"),
         ]
         conditions, params = build_where_clause(qs, filters)
 
-        distinct = False
+        fanin_vals = {}
+        for name, sql_cond in (("fanin", "f.FANIN = ?"), ("max_fanin", "f.FANIN <= ?")):
+            val = get_optional_int_param(qs, name, min_value=0)
+            if val is not None:
+                conditions.append(sql_cond)
+                params.append(val)
+                fanin_vals[name] = val
+        if ("fanin" in fanin_vals and "max_fanin" in fanin_vals
+                and fanin_vals["fanin"] > fanin_vals["max_fanin"]):
+            raise MissingParameterError("fanin cannot exceed max_fanin")
 
-        if query and query in SAVED_QUERIES_FUNCTIONS:
-            sq = SAVED_QUERIES_FUNCTIONS[query]
-            if "where" in sq:
-                conditions.append(sq["where"])
-            if "distinct" in sq:
-                distinct = True
+        joins = []
+        distinct = apply_saved_query(
+            query, SAVED_QUERIES_FUNCTIONS, joins, conditions, False)
 
         limit, offset = get_paging_params(qs)
 
+        join_str = " ".join(joins)
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
         params += [limit, offset]
-        
+
         distinct_str = "DISTINCT " if distinct else ""
 
         rows = conn.execute(
@@ -727,7 +897,7 @@ class Handler(BaseHTTPRequestHandler):
                       ON l.FID = f.FID AND l.FOFFSET = (
                           SELECT MAX(FOFFSET) FROM LINEPOS
                           WHERE FID = f.FID AND FOFFSET <= f.FOFFSET)
-               {where} LIMIT ? OFFSET ?""",
+               {join_str} {where} ORDER BY f.ID LIMIT ? OFFSET ?""",
             params).fetchall()
         self.send_json(rows_to_list(rows))
 
