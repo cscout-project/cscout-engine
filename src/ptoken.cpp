@@ -53,9 +53,9 @@ operator<<(ostream& o,const Ptoken &t)
 			o << *i;
 		o << nest_end("]");
 	}
-	o << nest("producer");
-	if (t.get_producer())
-		o << *t.get_producer();
+	o << nest("caller_macro");
+	if (t.get_caller_macro())
+		o << *t.get_caller_macro();
 	else
 		o << "NULL\n";
 	o << nest_end("}");

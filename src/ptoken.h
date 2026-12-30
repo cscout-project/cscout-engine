@@ -48,9 +48,10 @@ class Ptoken : public Token {
 private:
 	HideSet hideset;	// Hide set used for macro expansions
 
-	// Macros that produced this token
-	// The back() one is the caller when further replacements are made.
-	vector<const Macro *> producers;
+	// Caller used when registering further macro replacements.
+	const Macro *caller_macro = nullptr;
+	// All macros whose expansions contributed to this token.
+	vector<const Macro *> contributing_macros;
 public:
 	// Construct it based on the token code and the contents
 	Ptoken(int icode, const string& ival)
@@ -60,18 +61,20 @@ public:
 	// Construct it from a CToken
 	Ptoken(const Ctoken &t);
 
-	// Copy ctor and assignment to propagate producer
+	// Copy ctor and assignment to propagate caller and contributing macros
 	Ptoken(const Ptoken& other)
 	    : Token(other),
 	      hideset(other.hideset),
-	      producers(other.producers)
+	      caller_macro(other.caller_macro),
+	      contributing_macros(other.contributing_macros)
 	{}
 
 	Ptoken& operator=(const Ptoken& other) {
 		if (this != &other) {
 			Token::operator=(other);
 			hideset = other.hideset;
-			producers = other.producers;
+			caller_macro = other.caller_macro;
+			contributing_macros = other.contributing_macros;
 		}
 		return *this;
 	}
@@ -82,11 +85,14 @@ public:
 	inline void hideset_insert(HideSet::const_iterator b, HideSet::const_iterator e) { hideset.insert(b, e); }
 	inline const HideSet& get_hideset() const { return (hideset); }
 
-	inline const Macro *get_producer() const {
-		return producers.size() ? producers.back() : nullptr;
+	inline const Macro *get_caller_macro() const {
+		return caller_macro;
 	}
-	const vector<const Macro *> &get_producers() { return producers; }
-	inline void add_producer(const Macro *m) { producers.push_back(m); }
+	inline void set_caller_macro(const Macro *m) { caller_macro = m; }
+	const vector<const Macro *> &get_contributing_macros() const { return contributing_macros; }
+	inline void add_contributing_macro(const Macro *m) {
+		contributing_macros.push_back(m);
+	}
 	/*
 	 * Set the is_cpp_str_val attribute for the macros that were
 	 * expanded to yield the stringized or pasted token.

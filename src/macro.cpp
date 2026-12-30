@@ -60,7 +60,7 @@ register_call(const Macro *substitutor, const Ptoken &substituted)
 		cout << "register_call substitutor: " << *substitutor
 		    << "substituted: " << substituted;
 
-	const Macro *caller = substituted.get_producer();
+	const Macro *caller = substituted.get_caller_macro();
 	if (caller && caller->is_function())
 		// Macro to macro call
 		Call::register_call(caller->get_mcall(), substitutor->get_mcall());
@@ -459,7 +459,7 @@ Macro::Macro( const Ptoken& name, bool id, bool isfun, bool isimmutable) :
 		mcall = NULL;	// To void nasty surprises
 }
 
-static PtokenSequence subst(const Macro &m, const mapArgval &args, HideSet hs, bool skip_defined, Macro::CalledContext context, const Macro *producer);
+static PtokenSequence subst(const Macro &m, const mapArgval &args, HideSet hs, bool skip_defined, Macro::CalledContext context, const Ptoken &invocation);
 static PtokenSequence glue(PtokenSequence ls, PtokenSequence rs);
 static bool fill_in(PtokenSequence &ts, bool get_more, PtokenSequence &removed);
 
@@ -549,10 +549,10 @@ is_cpp_operator(const Ptoken &t)
  *
  * When invoking subst, the macro M being substituted is the callee.
  * So, in a function-like macro context, input sequence tokens
- * generate calls from their producer to M.
- * The output sequence tokens are tagged as produced by M.
+ * generate calls from their caller macro to M.
+ * The output sequence tokens have M set as their caller macro.
  *
- * When substituting an object-like macro, the input token's producer
+ * When substituting an object-like macro, the input token's caller macro
  * is propagated.
  */
 PtokenSequence
@@ -638,17 +638,16 @@ macro_expand(PtokenSequence ts,
 			Token::unify((*mi).second.name_token, head);
 			HideSet hs(head.get_hideset());
 			hs.insert(m.get_name_token());
-			const Macro *producer = head.get_producer();
 			PtokenSequence s(subst(m,
 				    mapArgval(), hs,
 				    operator_handling == Macro::OperatorHandling::skip,
-				    context, producer ? producer : &m));
+				    context, head));
 			ts.splice(ts.begin(), s);
 		} else if (fill_in(ts, token_source == Macro::TokenSourceOption::get_more, removed_spaces) && ts.front().get_code() == '(') {
 			// Application of a function-like macro
 			Token::unify((*mi).second.name_token, head);
 			// Register C-function to macro calls with correct
-			// identification of the producer.
+			// identification of the caller macro.
 			register_call(&m, head);
 			mapArgval args;			// Map from formal name to value
 
@@ -663,7 +662,7 @@ macro_expand(PtokenSequence ts,
 				close.get_hideset().begin(), close.get_hideset().end(),
 				inserter(hs, hs.begin()));
 			hs.insert(m.get_name_token());
-			PtokenSequence s(subst(m, args, hs, operator_handling == Macro::OperatorHandling::skip, context, &m));
+			PtokenSequence s(subst(m, args, hs, operator_handling == Macro::OperatorHandling::skip, context, head));
 			ts.splice(ts.begin(), s);
 		} else {
 			// Function-like macro name lacking a (
@@ -714,10 +713,10 @@ find_nonspace(dequePtoken::iterator pos, dequePtoken::iterator end)
  * replacement text.
  * This is Prosser's subst() function.
  * Result is created in the output sequence os and finally has the specified
- * hide set and producer macro added to it, before getting returned.
+ * hide set and expansion provenance added to it before getting returned.
  */
 static PtokenSequence
-subst(const Macro &m, const mapArgval &args, HideSet hs, bool skip_defined, Macro::CalledContext context, const Macro *producer)
+subst(const Macro &m, const mapArgval &args, HideSet hs, bool skip_defined, Macro::CalledContext context, const Ptoken &invocation)
 {
 	dequePtoken is(m.get_value());// Input sequence
 	PtokenSequence os;	// Output sequence
@@ -851,11 +850,18 @@ subst(const Macro &m, const mapArgval &args, HideSet hs, bool skip_defined, Macr
 	if (DP()) cout << "subst: after adding hs: "
 	    << nest_begin("os: ") << os << nest_end("}");
 
-	// Set all output tokens at produced by the macro.
+	// Preserve expansion ancestry separately from the call-graph caller.
+	// Object-like replacements retain their caller, but must still record m.
+	const Macro *caller_macro = !m.is_function() && invocation.get_caller_macro()
+	    ? invocation.get_caller_macro() : &m;
 	if (DP())
-		cout << "Set producer " << m << "for " << os;
-	for (Ptoken &t : os)
-		t.add_producer(producer);
+		cout << "Set caller macro " << *caller_macro << "for " << os;
+	for (Ptoken &t : os) {
+		for (const Macro *contributor : invocation.get_contributing_macros())
+			t.add_contributing_macro(contributor);
+		t.add_contributing_macro(&m);
+		t.set_caller_macro(caller_macro);
+	}
 
 	return os;
 }

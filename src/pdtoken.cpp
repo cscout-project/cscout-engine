@@ -129,15 +129,16 @@ Pdtoken::getnext()
 		current_line.push_back(*this);
 
 	// Mark identifiers used in an integer constant expression context
-	if (DP())
-		cout << "Marking ICE:" << in_ice << " P:" << get_producer() << "\n";
-	if (in_ice && get_producers().size())
-		for (const Macro *producer : get_producers()) {
-			Ptoken name(producer->get_name_token());
+	if (in_ice && get_contributing_macros().size())
+		for (const Macro *contributor : get_contributing_macros()) {
+			Ptoken name(contributor->get_name_token());
 			for (dequeTpart::const_iterator tp = name.get_parts_begin(); tp != name.get_parts_end(); tp++) {
 				Eclass *ec = tp->get_tokid().check_ec();
-				if (ec)
+				if (ec) {
+					if (DP())
+						cout << "Marking ICE:" << tp->get_tokid() << "\n";
 					ec->set_attribute(is_used_in_ice);
+				}
 			}
 		}
 }
