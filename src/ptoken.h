@@ -121,10 +121,12 @@ inline bool Ptoken::is_space() const
 
 /*
  * Return true if (conservatively) the passed Ptoken sequence
- * can be a C compile-time constant (constant expression).
+ * can be a C compile-time integer constant (constant expression).
  * See ISO/IEC 9899:2017 section 6.6.
  * This implementation doesn't support enumeration constants, sizeof,
  * _Alignof_, which can be part of a C compile-time constant.
+ * It employs simple heuristics to check the syntax, correctly e.g.
+ * returning false for sequences starting with a binary operator. 
  */
 template <typename TokenSequence> bool
 is_c_const(const TokenSequence& ts)
@@ -132,24 +134,54 @@ is_c_const(const TokenSequence& ts)
 	int bracket_nesting = 0;
 	int n_question = 0;
 	int n_colon = 0;
+	bool post_expr = false;
 
-	for (const auto &tok : ts)
+	for (const auto &tok : ts) {
 		switch (tok.get_code()) {
 		case '(':
+			if (post_expr)
+				return false;
+			post_expr = false;
 			bracket_nesting++;
 			break;
 		case ')':
+			if (!post_expr || bracket_nesting == 0)
+				return false;
+			post_expr = true;
 			bracket_nesting--;
 			break;
 		case PP_NUMBER:
-			// Check for floating point constant
-			if (tok.get_val().find_first_of(".efEF")
-			    != string::npos)
+			if (post_expr)
 				return false;
-		case SPACE:
+			else {
+				// Check for floating point constant
+				const auto value = tok.get_val();
+				const bool hex = value[0] == '0'
+					&& (value[1] == 'x' || value[1] == 'X');
+				if (value.find_first_of(hex ? ".pP" : ".eEfF")
+				    != string::npos)
+					return false;
+				post_expr = true;
+			}
+			break;
 		case CHAR_LITERAL:
+			if (post_expr)
+				return false;
+			post_expr = true;
+			break;
+		case SPACE:
+			break;
 		// Allowed operators in order of precedence
-		case '+': case '-': case '~': case '!':
+		case '+': case '-':
+			// Both binary and unary, so no check.
+			post_expr = false;
+			break;
+		case '~': case '!':
+			// Only unary allowed.
+			if (post_expr)
+				return false;
+			post_expr = false;
+			break;
 		// Binary versions of above unary: case '+': case '-':
 		case '*': case '/': case '%':
 		case LEFT_OP: case RIGHT_OP:
@@ -160,21 +192,32 @@ is_c_const(const TokenSequence& ts)
 		case '|':
 		case AND_OP:
 		case OR_OP:
-			continue;
+			// Only binary allowed.
+			if (!post_expr)
+				return false;
+			post_expr = false;
+			break;
 		/*
 		 * Avoid unbalanced elements of ternary operators, as the
 		 * following definition in the Linux kernel v6.19 
 		 * #define LINE_LINES_POINT0_X 15:0
 		 */
 		case '?':
+			if (!post_expr)
+				return false;
 			n_question++;
-			continue;
+			post_expr = false;
+			break;
 		case ':':
+			if (!post_expr)
+				return false;
 			n_colon++;
-			continue;
+			post_expr = false;
+			break;
 		default:
 			return false;
 		}
-	return bracket_nesting == 0 && n_question == n_colon;
+	}
+	return post_expr && bracket_nesting == 0 && n_question == n_colon;
 }
 #endif /* PTOKEN_ */
