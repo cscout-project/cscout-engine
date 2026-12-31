@@ -30,7 +30,7 @@
 #include <fstream>
 #include <iostream>
 #include <list>
-#include <set>
+#include <unordered_set>
 
 #include "cpp.h"
 #include "debug.h"
@@ -71,13 +71,13 @@ mark_runtime_use(Fileid def, Fileid ref)
 void
 GlobObj::set_file_dependencies()
 {
-	for (glob_map::iterator i = all.begin(); i != all.end(); i++)
-		for (set <Fileid>::iterator def = i->second->defined.begin(); def != i->second->defined.end(); def++)
-			for (set <Fileid>::iterator ref = i->second->used.begin(); ref != i->second->used.end(); ref++)
-				if (*ref != *def) {
+	for (const auto &entry : all)
+		for (Fileid def : entry.second->defined)
+			for (Fileid ref : entry.second->used)
+				if (ref != def) {
 					if (DP())
-						cout << i->second->get_name() << ": " << ref->get_fname() << " uses " << def->get_fname() << endl;
-					mark_runtime_use(*def, *ref);
+						cout << entry.second->get_name() << ": " << ref.get_fname() << " uses " << def.get_fname() << endl;
+					mark_runtime_use(def, ref);
 				}
 }
 

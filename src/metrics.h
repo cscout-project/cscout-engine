@@ -41,6 +41,7 @@
 #ifndef METRICS_
 #define METRICS_
 
+#include <unordered_set>
 #include <limits>
 #include <ostream>
 #include <string>
@@ -111,10 +112,10 @@ private:
 
 	vector <Ctoken> queued_identifiers;
 
-	set <Eclass *> pids;			// Project-scope dentifiers used in the function/file
-	set <Eclass *> fids;			// File-scope identifiers used in the function/file
-	set <Eclass *> mids;			// Macro identifiers used in the function/file
-	set <Eclass *> ids;			// Identifiers used in the function/file
+	unordered_set <Eclass *> pids;			// Project-scope dentifiers used in the function/file
+	unordered_set <Eclass *> fids;			// File-scope identifiers used in the function/file
+	unordered_set <Eclass *> mids;			// Macro identifiers used in the function/file
+	unordered_set <Eclass *> ids;			// Identifiers used in the function/file
 
 	// Int-indexed map of tokens that are operators
 	static vector<bool> is_operator_map;
@@ -130,7 +131,7 @@ private:
 
 protected:
 	vector <int> count;	// Metric counts
-	set <int> operators;	// Operators used in the function/file
+	unordered_set <int> operators;	// Operators used in the function/file
 
 	bool processed;		// True after an element has been processed
 

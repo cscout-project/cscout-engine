@@ -27,6 +27,7 @@
 #define FILEID_
 
 #include <list>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -125,6 +126,13 @@ operator <(const class Fileid a, const class Fileid b)
 {
 	return (a.id < b.id);
 }
+
+template <>
+struct std::hash<Fileid> {
+	size_t operator()(Fileid f) const noexcept {
+		return hash<int>{}(f.get_id());
+	}
+};
 
 // Can be used to order Fileid sets
 struct fname_order {

@@ -166,10 +166,10 @@ Eclass::sorted_files()
 }
 
 // Return a set of all functions where the equivalence class appears
-set <Call *>
+unordered_set <Call *>
 Eclass::functions()
 {
-	set <Call *> r;
+	unordered_set <Call *> r;
 	setTokid::const_iterator i;
 
 	for (i = members.begin(); i != members.end(); i++) {

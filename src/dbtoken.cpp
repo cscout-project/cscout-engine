@@ -27,7 +27,8 @@
 #include <string>
 #include <deque>
 #include <sstream>
-#include <tuple>
+#include <optional>
+#include <unordered_set>
 #include <cstdint>
 #include <compare>
 #include <utility>
@@ -629,7 +630,7 @@ next_line:
 static bool
 is_unused_eclass(Eclass *e)
 {
-	set <Tokid> eclass_tokids;
+	optional<Tokid> first;
 
 	for (Tokid ti : e->get_members()) {
 		// Untwin, as twins refer to the same file.
@@ -637,15 +638,15 @@ is_unused_eclass(Eclass *e)
 			ti = twin(ti);
 		if (DP())
 			cout << "is_unused EC: " << e << "\nTokid: " << ti;
-		eclass_tokids.insert(ti);
-		if (eclass_tokids.size() > 1) {
+		if (!first)
+			first = ti;
+		else if (*first != ti)
 			return false;
-		}
 	}
 	return true;
 }
 
-set <Eclass *> Dbtoken::dumped_ids;
+unordered_set <Eclass *> Dbtoken::dumped_ids;
 
 // Dump the details of a single identifier
 void
@@ -885,8 +886,18 @@ Dbtoken::read_write_idproj(const char *in_path, const char *out_path)
 	ofstream out(out_path);
 	verify_open(out_path, out);
 
-	// Avoid duplicate entries, keyed by fid, foffset, len
-	set<tuple<Eclass *, int>> dumped;
+	// Emit each identifier only once per project.
+	struct IdProject {
+		Eclass *ec;
+		int pid;
+		bool operator==(const IdProject &) const = default;
+	};
+	struct IdProjectHash {
+		size_t operator()(const IdProject &key) const noexcept {
+			return hash<Eclass *>{}(key.ec) ^ hash<int>{}(key.pid);
+		}
+	};
+	unordered_set<IdProject, IdProjectHash> dumped;
 
 	string line_record;
 	line_number = 0;
@@ -916,10 +927,8 @@ Dbtoken::read_write_idproj(const char *in_path, const char *out_path)
 				goto next_line;
 			}
 
-			auto key = std::make_tuple(ec, pid);
-			if (dumped.find(key) == dumped.end()) {
+			if (dumped.insert({ec, pid}).second) {
 				out << ptr_offset(ec) << ',' << pid << '\n';
-				dumped.insert(key);
 			} else {
 				if (DP())
 					cout << "Skip dumped entry " << ec << pid << '\n';

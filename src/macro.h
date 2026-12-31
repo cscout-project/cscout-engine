@@ -40,7 +40,6 @@ class MCall;
 
 typedef deque<Ptoken> dequePtoken;
 typedef list<Ptoken> PtokenSequence;
-typedef set<string> setstring;
 typedef map<string, PtokenSequence> mapArgval;
 typedef stack<bool> stackbool;
 /*
@@ -114,11 +113,6 @@ public:
 	friend ostream& operator<<(ostream& o,const Macro &m);
 
 	friend PtokenSequence macro_expand(PtokenSequence ts, Macro::TokenSourceOption token_source, Macro::OperatorHandling operator_handling, Macro::CalledContext context);
-	// Name-based comparison for the small set of visible macros
-	// constructed in expand_macro.
-	bool operator<(const Macro& other) const {
-		return name_token < other.name_token;
-	}
 	static bool is_internally_defined(const string& s);
 };
 #endif // MACRO

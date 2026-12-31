@@ -16,9 +16,10 @@
 #include <vector>
 #include <stack>
 #include <iterator>
+#include <ranges>
 #include <fstream>
 #include <list>
-#include <set>
+#include <unordered_set>
 #include <algorithm>
 #include <functional>		// ptr_fun
 #include <cctype>		// isspace
@@ -562,7 +563,20 @@ macro_expand(PtokenSequence ts,
     Macro::CalledContext context)
 {
 	PtokenSequence r;	// Return value
-	set<Macro> expanded_macros; // For adding attributes
+	// Only the name tokens are needed to mark expanded macros.
+	struct TokenHash {
+		size_t operator()(const Token &t) const {
+			size_t h = 0;
+			for (const auto &part : std::ranges::subrange(t.get_parts_begin(), t.get_parts_end())) {
+				auto id = part.get_tokid();
+				h = h * 31 + hash<Fileid>{}(id.get_fileid());
+				h = h * 31 + hash<streamoff>{}(id.get_streampos());
+				h = h * 31 + part.get_len();
+			}
+			return h;
+		}
+	};
+	unordered_set<Token, TokenHash> expanded_names;
 	auto ts_size = ts.size();
 
 	if (DP()) cout << "macro_expand: expanding sequence: " << ts << endl;
@@ -629,7 +643,7 @@ macro_expand(PtokenSequence ts,
 				<< nest_begin("tokens: [")
 				<< ts
 				<< nest_end("]");
-		expanded_macros.insert(m);
+		expanded_names.insert(m.get_name_token());
 		PtokenSequence removed_spaces;
 		if (!m.is_function()) {
 			// Object-like macro
@@ -687,8 +701,8 @@ macro_expand(PtokenSequence ts,
 	if (context == Macro::CalledContext::process_c) {
 		enum e_attribute attr = is_c_const(r)
 			? is_exp_c_const : is_exp_not_c_const;
-		for (const auto &m : expanded_macros)
-			m.get_name_token().set_ec_attribute(attr);
+		for (const auto &name : expanded_names)
+			name.set_ec_attribute(attr);
 	}
 
 	return (r);

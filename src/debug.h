@@ -27,7 +27,7 @@
 #define DEBUG_
 
 #include <string>
-#include <set>
+#include <unordered_set>
 
 using namespace std;
 
@@ -36,7 +36,12 @@ private:
 	string fname;
 	int line;
 
-	static set<Debug> dp;		// Enabled debug points
+	struct Hash {
+		size_t operator()(const Debug &d) const {
+			return hash<string>{}(d.fname) ^ hash<int>{}(d.line);
+		}
+	};
+	static unordered_set<Debug, Hash> dp;		// Enabled debug points
 	static bool enabled;		// Global enable variable
 public:
 	Debug(const string f, int l) : fname(f), line(l) {};
@@ -45,7 +50,7 @@ public:
 	static void db_set(string fname, int line);
 	static void db_read();
 	static inline bool is_enabled() { return enabled; };
-	inline friend bool operator <(const class Debug a, const class Debug b);
+	bool operator==(const Debug &) const = default;
 };
 
 #ifdef NO_DP
@@ -53,15 +58,6 @@ public:
 #else
 #define DP() (Debug::is_enabled() && Debug::is_db_set((const string)__FILE__, __LINE__))
 #endif
-
-inline bool
-operator <(const class Debug a, const class Debug b)
-{
-	if (a.fname == b.fname)
-		return (a.line < b.line);
-	else
-		return (a.fname < b.fname);
-}
 
 inline bool
 Debug::is_db_set(const string &fname, int line)

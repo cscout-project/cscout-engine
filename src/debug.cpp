@@ -21,7 +21,7 @@
  *
  */
 
-#include <set>
+#include <unordered_set>
 #include <string>
 #include <iostream>
 #include <fstream>
@@ -30,7 +30,7 @@
 #include "debug.h"
 
 bool Debug::enabled;
-set<Debug> Debug::dp;		// Enabled debug points
+unordered_set<Debug, Debug::Hash> Debug::dp;		// Enabled debug points
 
 void
 Debug::db_set(const string fname, int line)

@@ -24,6 +24,8 @@
 #ifndef CALL_
 #define CALL_
 
+#include <unordered_set>
+
 #include "funmetrics.h"
 #include "tokid.h"
 #include "fchar.h"
@@ -64,7 +66,7 @@ public:
 private:
 
 	// Container for storing called and calling functions
-	typedef set <Call *> fun_container;
+	typedef unordered_set <Call *> fun_container;
 	/*
 	 * When processing the program, a Call * is stored with each Id.
 	 * This allows accurate lookup of calls within a linkage unit

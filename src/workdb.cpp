@@ -21,6 +21,7 @@
  *
  */
 
+#include <unordered_set>
 #include <map>
 #include <string>
 #include <deque>
@@ -150,7 +151,7 @@ static void
 insert_eclass(Sql *db, ostream &of, Eclass *e, const string &name)
 {
 	// Avoid duplicate entries (could also have a dumped Eclass attr)
-	static set <Eclass *> dumped;
+	static unordered_set <Eclass *> dumped;
 	if (dumped.find(e) != dumped.end())
 		return;
 	dumped.insert(e);

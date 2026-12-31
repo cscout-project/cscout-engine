@@ -30,7 +30,7 @@
 #include <iterator>
 #include <fstream>
 #include <list>
-#include <set>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>
 #include <cstdlib>		// strtoul
@@ -77,7 +77,7 @@ vectorstring Pdtoken::include_path;	// Files in include path
 int Pdtoken::skiplevel = 0;		// Level of enclosing #ifs when skipping
 mapMacroBody Pdtoken::macro_body_tokens;	// Tokens and the macros they belong to
 // Files that must be skipped rather than included (#pragma once)
-set<Fileid> Pdtoken::skipped_includes;
+unordered_set <Fileid> Pdtoken::skipped_includes;
 vectorPdtoken Pdtoken::current_line;	// Currently read line
 
 CompiledRE Pdtoken::preprocessed_output_spec;	// Files to preprocess

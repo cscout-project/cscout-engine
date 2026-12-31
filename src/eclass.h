@@ -25,6 +25,7 @@
 #ifndef ECLASS_
 #define ECLASS_
 
+#include <unordered_set>
 #include <deque>
 #include <vector>
 
@@ -68,7 +69,7 @@ public:
 	// Files where the this appears
 	IFSet sorted_files();
 	// Functions where the this appears
-	set <Call *> functions();
+	unordered_set <Call *> functions();
 	// Other accessor functions
 	void set_attribute(int v) { attr.set_attribute(v); }
 	bool get_attribute(int v) { return attr.get_attribute(v); }

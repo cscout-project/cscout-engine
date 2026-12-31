@@ -26,7 +26,7 @@
 #define GLOBOBJ_
 
 #include <string>
-#include <set>
+#include <unordered_set>
 
 using namespace std;
 
@@ -38,8 +38,8 @@ using namespace std;
 class GlobObj {
 private:
 	string name;
-	set <Fileid> defined;	// Files where this is defined
-	set <Fileid> used;	// Files where this is used
+	unordered_set <Fileid> defined;	// Files where this is defined
+	unordered_set <Fileid> used;	// Files where this is used
 
 	/*
 	 * A token (almost) uniquely identifying the call entity.

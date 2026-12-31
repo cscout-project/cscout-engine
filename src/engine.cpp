@@ -31,7 +31,7 @@
 #include <iostream>
 #include <fstream>
 #include <list>
-#include <set>
+#include <unordered_set>
 #include <utility>
 #include <functional>
 #include <algorithm>
@@ -647,16 +647,13 @@ CscoutEngine::file_refactor(Fileid fid, string &error_msg)
 void
 CscoutEngine::garbage_collect(Fileid root)
 {
-	vector <Fileid> files(Fileid::files(false));
-	set <Fileid> touched_files;
+	unordered_set<Fileid> touched_files;
 
 	int count = 0;
 	int sum = 0;
 
 	Filedetails::set_compilation_unit(root, true);
-	for (vector <Fileid>::iterator i = files.begin(); i != files.end(); i++) {
-		Fileid fi = (*i);
-
+	for (Fileid fi : Fileid::files(false)) {
 		/*
 		 * All files from which we input data during parsing
 		 * are marked as in need for GC. Therefore all the files
@@ -708,15 +705,11 @@ CscoutEngine::garbage_collect(Fileid root)
 	if (DP())
 		cout << "Garbage collected " << count << " out of " << sum << " ECs" << endl;
 
-	// Monitor dependencies
-	set <Fileid> required_files;
-
 	// Recursively mark all the files containing definitions for us
 	Fdep::mark_required(root);
-	// Store them in a set to calculate set difference
-	for (set <Fileid>::const_iterator i = touched_files.begin(); i != touched_files.end(); i++)
-		if (*i != root && *i != input_file_id)
-			Filedetails::set_includes(root, *i, /* directly included (conservatively) */ false, Filedetails::is_required(*i));
+	for (Fileid fi : touched_files)
+		if (fi != root && fi != input_file_id)
+			Filedetails::set_includes(root, fi, /* directly included (conservatively) */ false, Filedetails::is_required(fi));
 	if (opts.process_mode == CscoutOptions::pm_database)
 		Fdep::dumpSql(Sql::getInterface(), cout, root);
 	Fdep::reset();

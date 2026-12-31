@@ -29,7 +29,7 @@
 #include <string>
 #include <deque>
 #include <list>
-#include <set>
+#include <unordered_set>
 #include <map>
 #include <stack>
 #include <vector>
@@ -47,7 +47,6 @@ typedef list<Pdtoken> listPdtoken;
 
 typedef deque<Ptoken> dequePtoken;
 typedef list<Ptoken> PtokenSequence;
-typedef set<string> setstring;
 typedef map<string, PtokenSequence> mapArgval;
 typedef stack<bool> stackbool;
 typedef vector<string> vectorstring;
@@ -94,7 +93,7 @@ private:
 
 	// #pragma once support
 	// Files that must be skipped rather than included
-	static set<Fileid> skipped_includes;	// For #pragma once
+	static unordered_set <Fileid> skipped_includes;	// For #pragma once
 
 	// Clear the list of files that shall not be included.
 	// (At the start of a new compilation unit processing.)

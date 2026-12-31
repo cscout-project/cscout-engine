@@ -26,7 +26,7 @@
 #include <map>
 #include <string>
 #include <deque>
-#include <set>
+#include <unordered_set>
 #include <vector>
 #include <stack>
 #include <list>
@@ -92,7 +92,7 @@ void
 Tokid::clear()
 {
 	mapTokidEclass::const_iterator i;
-	set <Eclass *> es;
+	unordered_set <Eclass *> es;
 
 	if (DP()) cout << "Have " << Tokid::tm.size() << " tokids\n";
 	// First create a set of all ecs
@@ -100,7 +100,7 @@ Tokid::clear()
 		es.insert((*i).second);
 	// Then free them
 	if (DP()) cout << "Deleting " << es.size() << " classes\n";
-	set <Eclass *>::const_iterator si;
+	unordered_set <Eclass *>::const_iterator si;
 	for (si = es.begin(); si != es.end(); si++) {
 		if (DP()) cout << "Delete class " << *si << "\n";
 		delete (*si);

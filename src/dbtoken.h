@@ -24,6 +24,7 @@
 #ifndef DBTOKEN_
 #define DBTOKEN_
 
+#include <unordered_set>
 #include <iostream>
 #include <map>
 #include <string>
@@ -66,7 +67,7 @@ public:
 
 	// Write identifiers and their eids to file named f
 	// Avoid duplicate entries (could also have a dumped Eclass attr)
-	static set <Eclass *> dumped_ids;
+	static unordered_set <Eclass *> dumped_ids;
 	static void write_ids(const char *in_path, const char *out_path);
 	static void dump_id(ostream &of, Eclass *e, const string &name);
 

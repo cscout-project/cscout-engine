@@ -22,6 +22,7 @@
  *
  */
 
+#include <unordered_set>
 #include <map>
 #include <string>
 #include <deque>
@@ -696,7 +697,7 @@ xiquery_page(FILE *of,  void *)
 
 	Sids sorted_ids;
 	IFSet sorted_files;
-	set <Call *> funs;
+	unordered_set <Call *> funs;
 	bool q_id = !!swill_getvar("qi");	// Show matching identifiers
 	bool q_file = !!swill_getvar("qf");	// Show matching files
 	bool q_fun = !!swill_getvar("qfun");	// Show matching functions
@@ -721,7 +722,7 @@ xiquery_page(FILE *of,  void *)
 			IFSet f = i->first->sorted_files();
 			sorted_files.insert(f.begin(), f.end());
 		} else if (q_fun) {
-			set <Call *> ecfuns(i->first->functions());
+			unordered_set <Call *> ecfuns(i->first->functions());
 			funs.insert(ecfuns.begin(), ecfuns.end());
 		}
 	}

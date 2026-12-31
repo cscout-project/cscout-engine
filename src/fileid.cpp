@@ -103,19 +103,14 @@ Fileid::is_readonly(string fname)
 Fileid::Fileid(const string &name)
 {
 	// String identifier of the file
-	string sid(get_uniq_fname_string(name.c_str()));
-	FI_uname_to_id::const_iterator uni;
-
-	if ((uni = u2i.find(sid)) != u2i.end()) {
-		// Filename exists; our id is the one from the map
-		id = uni->second;
-	} else {
-		// New filename; add a new fname/id pair in the map tables
+	auto [entry, inserted] = u2i.try_emplace(get_uniq_fname_string(name.c_str()), counter);
+	id = entry->second;
+	if (inserted) {
+		++counter;
 		string fpath(get_full_path(name.c_str()));
 		unsigned char *h = MD5File(name.c_str());
 		FileHash hash(h, h + 16);
 
-		u2i[sid] = id = counter++;
 		Filedetails::add_instance(fpath, is_readonly(name.c_str()), hash);
 
 		Filedetails::add_identical_file(hash, *this);
