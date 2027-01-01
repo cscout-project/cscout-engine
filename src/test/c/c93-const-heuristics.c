@@ -123,14 +123,16 @@
 #define EXPAND_EXPRESSION (EXPAND_ALIAS | ACCEPT_HEX_UNSIGNED)
 #define EXPAND_IDENTITY(x) x
 
+/* Invalud numbers are rejects. */
+
+#define REJECT_INVALID_OCTAL 09
+#define REJECT_INVALID_NUMBER 123abc
+#define REJECT_MISSING_HEX_DIGITS 0x
 /*
  * Known limitations, recorded separately from the supported subset.
  * These spellings and expressions currently pass the heuristic, although
  * they are invalid integer constants or invalid constant expressions.
  */
-#define KNOWN_ACCEPT_INVALID_OCTAL 09
-#define KNOWN_ACCEPT_INVALID_NUMBER 123abc
-#define KNOWN_ACCEPT_MISSING_HEX_DIGITS 0x
 #define KNOWN_ACCEPT_CONDITIONAL_ORDER 1 : 2 ? 3
 #define KNOWN_ACCEPT_CONDITIONAL_DEPTH 1 ? (2 : 3)
 #define KNOWN_ACCEPT_DIVISION_BY_ZERO 1 / 0

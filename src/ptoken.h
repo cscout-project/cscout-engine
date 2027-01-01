@@ -1,5 +1,5 @@
 /*
- * (C) Copyright 2001-2025 Diomidis Spinellis
+ * (C) Copyright 2001-2027 Diomidis Spinellis
  *
  * This file is part of CScout.
  *
@@ -27,6 +27,7 @@
 
 #include <iostream>
 #include <map>
+#include <regex>
 #include <string>
 #include <deque>
 #include <vector>
@@ -135,6 +136,8 @@ is_c_const(const TokenSequence& ts)
 	int n_question = 0;
 	int n_colon = 0;
 	bool post_expr = false;
+	static const regex integer_constant(
+        R"((0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)([uU](ll|LL|[lL])?|(ll|LL|[lL])[uU]?)?)");
 
 	for (const auto &tok : ts) {
 		switch (tok.get_code()) {
@@ -154,12 +157,9 @@ is_c_const(const TokenSequence& ts)
 			if (post_expr)
 				return false;
 			else {
-				// Check for floating point constant
+				// Check for valid integer constants
 				const auto value = tok.get_val();
-				const bool hex = value[0] == '0'
-					&& (value[1] == 'x' || value[1] == 'X');
-				if (value.find_first_of(hex ? ".pP" : ".eEfF")
-				    != string::npos)
+				if (!regex_match(value, integer_constant))
 					return false;
 				post_expr = true;
 			}
