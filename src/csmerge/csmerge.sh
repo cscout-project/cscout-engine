@@ -297,11 +297,23 @@ SCHEMA_FILE="$TEMP_DIR/schema.sql"
 
 if [ -z "${KEEP:-}" ] ; then
   # Clean up on exit or signals
-  trap 'rm -rf "$TEMP_DIR"' 0 1 2 3 15
+  cleanup() {
+    rm -rf "$TEMP_DIR"
+  }
 else
+  cleanup() {
+    echo "Temporary files are left in $TEMP_DIR" >&2
+  }
   # Sed command to delete SQLLite command that removes temporary files
   DELETE_RM='/^\.shell rm/d'
 fi
+
+
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then
+  test -r "$LOG_FILE" && cat "$LOG_FILE" >&2
+  echo "$(basename "$0") failed (exit status $rc)" >&2
+fi
+cleanup' EXIT
 
 shift "$((OPTIND-1))"
 
