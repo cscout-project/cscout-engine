@@ -28,8 +28,6 @@ class CUProps:
     coords: List[InputCoords] = field(default_factory=list)
     # Projects to which the CU belongs
     projects: List[bool] = field(default_factory=list)
-    # True if allocated to a shard
-    allocated: bool = False
 
     def number_of_projects(self):
         """Return number of projects in which this CU belongs."""
@@ -67,8 +65,6 @@ project_id = -1
 ncus = 0
 
 cu_to_props: dict[str, CUProps] = {}
-
-cu_list: list[CUProps] = []
 
 # Input files from which the project can read
 input_files: list[TextIO] = []
@@ -136,8 +132,6 @@ def read_projects(input_file):
                 cu_to_props[cu_path] = props
             props.add_project(project_id, input_file_ordinal, offset)
 
-            cu_list.append(props)
-
 
 def allocate(nshards: int):
     global project_id
@@ -151,16 +145,17 @@ def allocate(nshards: int):
     shard: list[CUProps] = []
     all_shards: list[list[CUProps]] = [shard]
     shard_cus: int = 0
-    for cu in cu_list:
-        if cu.allocated:
-            continue
-        shard.append(cu)
-        shard_cus += cu.number_of_projects()
-        cu.allocated = True
-        if shard_cus >= max_shard_cus:
+    # Dictionary order preserves the first occurrence of each path.
+    for index, cu in enumerate(cu_to_props.values()):
+        remaining = len(cu_to_props) - index
+        needed = nshards - len(all_shards)
+        # Reserve at least one path for each remaining shard.
+        if needed > 0 and (shard_cus >= max_shard_cus or remaining == needed):
             shard = []
             all_shards.append(shard)
             shard_cus = 0
+        shard.append(cu)
+        shard_cus += cu.number_of_projects()
 
     # Write out the projects and the CUs in each shard
     shard_number = 0
@@ -196,6 +191,11 @@ def main():
     for file_name in args.file:
         input_file = open(file_name)
         read_projects(input_file)
+    paths = len(cu_to_props)
+    if not paths:
+        parser.error('No compilation units found')
+    if not 1 <= args.shards <= paths:
+        parser.error(f'Number of shards must be between 1 and {paths}')
     allocate(args.shards)
 
 if __name__ == "__main__":

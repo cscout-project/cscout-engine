@@ -45,7 +45,8 @@ starting with \fIfile-0000.cs\fP.
 .SH OPTIONS
 .TP
 .BR \-s ", " \-\-shards " " N
-Specifies the number of output scripts to generate.
+Specifies the number of output scripts to generate, from one to the
+number of distinct compilation unit paths.
 The input processing script is divided into \fIN\fP approximately equal parts.
 Each output script contains the appropriate subset of the input commands to
 ensure no loss of information during the split.
