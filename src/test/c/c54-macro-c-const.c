@@ -119,3 +119,11 @@ main()
 	char c2 = GET_3_SANDWITCH(IDENTITY(STRINGIZED_NUMBER_2), NON_STRINGIZED_NUMBER);
 	return 0;
 }
+
+#if UNDEFINED_IN_IF
+#error Undefined identifiers should evaluate to zero
+#elif UNDEFINED_IN_IF || UNDEFINED_IN_ELIF
+#error Undefined identifiers should evaluate to zero
+#endif
+#define UNDEFINED_IN_IF 1
+#define UNDEFINED_IN_ELIF 1

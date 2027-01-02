@@ -495,6 +495,22 @@ process_has_include()
 	return true;
 }
 
+// Record a macro reference in a conditional directive and return its defined status.
+static bool
+record_conditional_macro(const Ptoken &t)
+{
+	t.set_ec_attribute(is_cpp_const);
+	auto mi = Pdtoken::macros_find(t.get_val());
+	if (mi != Pdtoken::macros_end()) {
+		Token::unify(mi->second.get_name_token(), t);
+		return mi->second.is_defined();
+	}
+	if (Macro::is_internally_defined(t.get_val()))
+		return true;
+	Pdtoken::create_undefined_macro(t);
+	return false;
+}
+
 /* Replace defined identifier and defined(identifier) by 1 or 0. */
 static bool
 process_defined()
@@ -570,20 +586,7 @@ process_defined()
 			return false;
 		}
 
-		// Mark the identifier as used as a preprocessor constant
-		arg->set_ec_attribute(is_cpp_const);
-
-		// We are about to erase it
-		string val = arg->get_val();
-		if (DP()) cout << "val:" << val << "\n";
-		auto mi = Pdtoken::macros_find(val);
-		bool is_defined = mi != Pdtoken::macros_end()
-		    ? mi->second.is_defined()
-		    : Macro::is_internally_defined(val);
-		if (mi != Pdtoken::macros_end())
-			Token::unify(mi->second.get_name_token(), *arg);
-		else if (!is_defined)
-			Pdtoken::create_undefined_macro(*arg);
+		bool is_defined = record_conditional_macro(*arg);
 
 		auto after = eval_tokens.erase(start);
 		start = eval_tokens.insert(after,
@@ -651,10 +654,12 @@ eval()
 		return 1;
 
 	// Macro expansion step 4
-	// Change remaining identifiers to 0
-	for (auto i = eval_tokens.begin();
-	     (i = find_if(i, eval_tokens.end(), [](const Ptoken &t) { return t.get_code() == IDENTIFIER; })) != eval_tokens.end(); )
-	     	*i = Ptoken(PP_NUMBER, "0");
+	// Record remaining identifiers before replacing them with zero.
+	for (auto &t : eval_tokens)
+		if (t.get_code() == IDENTIFIER) {
+			record_conditional_macro(t);
+			t = Ptoken(PP_NUMBER, "0");
+		}
 	eval_ptr = eval_tokens.begin();
 	if (DP()) {
 		cout << "Tokens before parsing:\n";
@@ -732,20 +737,7 @@ Pdtoken::process_ifdef(bool isndef)
 			 */
 			Error::error(E_WARN, "#ifdef argument is not an identifier");
 
-		// Mark the identifier as used as a preprocessor constant
-		t.set_ec_attribute(is_cpp_const);
-
-		auto mi = macros.find(t.get_val());
-
-		bool is_defined = mi != Pdtoken::macros_end()
-		    ? mi->second.is_defined()
-		    : Macro::is_internally_defined(t.get_val());
-		if (mi != Pdtoken::macros_end())
-			Token::unify(mi->second.get_name_token(), t);
-		else if (!is_defined)
-			// Heuristic; assume macro, even if it is not defined
-			Pdtoken::create_undefined_macro(t);
-
+		bool is_defined = record_conditional_macro(t);
 		if (isndef)
 			is_defined = !is_defined;
 		iftaken.push(is_defined);
